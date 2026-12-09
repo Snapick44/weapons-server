@@ -3,14 +3,14 @@ const multer = require('multer');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const db = require('./database');
+const db = require('./database'); // Подключаем нашу локальную базу
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static('uploads'));
 
-const SECRET_KEY = 'super_secret_key_123'; // Тот самый ключ
+const SECRET_KEY = 'super_secret_key_123';
 
 // --- РЕГИСТРАЦИЯ ---
 app.post('/register', async (req, res) => {
@@ -19,28 +19,26 @@ app.post('/register', async (req, res) => {
     if (!username || !password) return res.status(400).json({ error: 'Введите логин и пароль' });
     const hashedPassword = await bcrypt.hash(password, 10);
     
-    const existing = await db.execute({ sql: 'SELECT * FROM users WHERE username = ?', args: [username] });
-    if (existing.rows.length > 0) return res.status(400).json({ error: 'Пользователь уже существует' });
-    
-    await db.execute({ sql: 'INSERT INTO users (username, password) VALUES (?, ?)', args: [username, hashedPassword] });
-    res.json({ message: 'Регистрация успешна!' });
+    db.run('INSERT INTO users (username, password) VALUES (?, ?)', [username, hashedPassword], function(err) {
+      if (err) {
+        if (err.message.includes('UNIQUE')) return res.status(400).json({ error: 'Пользователь уже существует' });
+        return res.status(500).json({ error: 'Ошибка БД' });
+      }
+      res.json({ message: 'Регистрация успешна!' });
+    });
   } catch (err) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
 // --- ВХОД ---
-app.post('/login', async (req, res) => {
-  try {
-    const { username, password } = req.body;
-    const result = await db.execute({ sql: 'SELECT * FROM users WHERE username = ?', args: [username] });
-    const user = result.rows[0];
-    
-    if (!user || !(await bcrypt.compare(password, user.password))) {
-      return res.status(401).json({ error: 'Неверный логин или пароль' });
-    }
+app.post('/login', (req, res) => {
+  const { username, password } = req.body;
+  db.get('SELECT * FROM users WHERE username = ?', [username], async (err, user) => {
+    if (err || !user) return res.status(401).json({ error: 'Неверный логин или пароль' });
+    if (!(await bcrypt.compare(password, user.password))) return res.status(401).json({ error: 'Неверный логин или пароль' });
     
     const token = jwt.sign({ username }, SECRET_KEY, { expiresIn: '24h' });
     res.json({ token });
-  } catch (err) { res.status(500).json({ error: 'Ошибка сервера' }); }
+  });
 });
 
 // --- ПРОВЕРКА ТОКЕНА ---
@@ -56,51 +54,53 @@ function checkAuth(req, res, next) {
 }
 
 // --- ПОЛУЧИТЬ ВСЁ ОРУЖИЕ ---
-app.get('/weapons', async (req, res) => {
-  try {
-    const result = await db.execute('SELECT * FROM weapons');
-    const weapons = result.rows.map(w => ({
+app.get('/weapons', (req, res) => {
+  db.all('SELECT * FROM weapons', [], (err, rows) => {
+    if (err) return res.status(500).json({ error: 'Ошибка БД' });
+    const weapons = rows.map(w => ({
       ...w, 
       specs: JSON.parse(w.specs || '[]'), 
       facts: JSON.parse(w.facts || '[]'), 
       photos: JSON.parse(w.photos || '[]')
     }));
     res.json(weapons);
-  } catch (err) { res.status(500).json({ error: 'Ошибка БД' }); }
+  });
 });
 
 // --- ДОБАВИТЬ НОВОЕ ОРУЖИЕ ---
-app.post('/weapons', checkAuth, async (req, res) => {
-  try {
-    const { id, name, country, year, creator, specs, history, facts } = req.body;
-    if (!id || !name) return res.status(400).json({ error: 'ID и Название обязательны' });
-    
-    await db.execute({
-      sql: 'INSERT INTO weapons (id, name, country, year, creator, specs, history, facts, photos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      args: [id, name, country || '', year || '', creator || '', JSON.stringify(specs || []), history || '', JSON.stringify(facts || []), '[]']
-    });
-    res.json({ message: 'Оружие успешно добавлено!' });
-  } catch (err) { res.status(500).json({ error: 'Ошибка при добавлении (возможно, такой ID уже есть)' }); }
+app.post('/weapons', checkAuth, (req, res) => {
+  const { id, name, country, year, creator, specs, history, facts } = req.body;
+  if (!id || !name) return res.status(400).json({ error: 'ID и Название обязательны' });
+
+  db.run(
+    'INSERT INTO weapons (id, name, country, year, creator, specs, history, facts, photos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, name, country || '', year || '', creator || '', JSON.stringify(specs || []), history || '', JSON.stringify(facts || []), '[]'],
+    function(err) {
+      if (err) return res.status(500).json({ error: 'Ошибка (возможно, такой ID уже есть)' });
+      res.json({ message: 'Оружие успешно добавлено!' });
+    }
+  );
 });
 
 // --- УДАЛИТЬ ОРУЖИЕ ---
-app.delete('/weapons/:id', checkAuth, async (req, res) => {
-  try {
-    await db.execute({ sql: 'DELETE FROM weapons WHERE id = ?', args: [req.params.id] });
-    res.json({ message: 'Оружие удалено' });
-  } catch (err) { res.status(500).json({ error: 'Ошибка удаления' }); }
+app.delete('/weapons/:id', checkAuth, (req, res) => {
+  db.run('DELETE FROM weapons WHERE id = ?', [req.params.id], function(err) {
+    if (err) return res.status(500).json({ error: 'Ошибка удаления' });
+    res.json({ message: 'Удалено' });
+  });
 });
 
 // --- ОБНОВИТЬ ОРУЖИЕ ---
-app.put('/weapons/:id', checkAuth, async (req, res) => {
-  try {
-    const { name, country, year, creator, specs, history, facts } = req.body;
-    await db.execute({
-      sql: 'UPDATE weapons SET name=?, country=?, year=?, creator=?, specs=?, history=?, facts=? WHERE id=?',
-      args: [name, country || '', year || '', creator || '', JSON.stringify(specs || []), history || '', JSON.stringify(facts || []), req.params.id]
-    });
-    res.json({ message: 'Оружие обновлено' });
-  } catch (err) { res.status(500).json({ error: 'Ошибка обновления' }); }
+app.put('/weapons/:id', checkAuth, (req, res) => {
+  const { name, country, year, creator, specs, history, facts } = req.body;
+  db.run(
+    'UPDATE weapons SET name=?, country=?, year=?, creator=?, specs=?, history=?, facts=? WHERE id=?',
+    [name, country || '', year || '', creator || '', JSON.stringify(specs || []), history || '', JSON.stringify(facts || []), req.params.id],
+    function(err) {
+      if (err) return res.status(500).json({ error: 'Ошибка обновления' });
+      res.json({ message: 'Обновлено' });
+    }
+  );
 });
 
 // --- ЗАГРУЗКА ФОТО ---
