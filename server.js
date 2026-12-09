@@ -3,7 +3,6 @@ const multer = require('multer');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const imgbbUploader = require('imgbb-uploader');
 const db = require('./database');
 
 const app = express();
@@ -11,7 +10,7 @@ app.use(cors());
 app.use(express.json());
 
 const SECRET_KEY = 'super_secret_key_123';
-// ТВОЙ КЛЮЧ ОТ IMGBB ВСТАВЛЕН СЮДА
+// ТВОЙ КЛЮЧ ОТ IMGBB
 const IMGBB_API_KEY = '1d3f43fadc184107527c9b2123ad11ee'; 
 
 // --- РЕГИСТРАЦИЯ ---
@@ -105,7 +104,7 @@ app.put('/weapons/:id', checkAuth, (req, res) => {
   );
 });
 
-// --- ЗАГРУЗКА ФОТО (В IMGBB) ---
+// --- ЗАГРУЗКА ФОТО (В IMGBB ЧЕРЕЗ ВСТРОЕННЫЙ FETCH) ---
 const storage = multer.memoryStorage();
 const upload = multer({ storage: storage });
 
@@ -115,12 +114,22 @@ app.post('/upload', checkAuth, upload.single('photo'), async (req, res) => {
   try {
     const base64Image = req.file.buffer.toString('base64');
     
-    const result = await imgbbUploader({
-      apiKey: IMGBB_API_KEY,
-      base64string: base64Image,
+    // Создаем FormData (встроен в Node.js 18+)
+    const formData = new FormData();
+    formData.append('image', base64Image);
+    formData.append('key', IMGBB_API_KEY);
+
+    // Отправляем запрос напрямую в ImgBB
+    const response = await fetch('https://api.imgbb.com/1/upload', {
+      method: 'POST',
+      body: formData
     });
 
-    res.json({ url: result.url });
+    const data = await response.json();
+    
+    if (!data.success) throw new Error('ImgBB вернул ошибку');
+    
+    res.json({ url: data.data.url });
   } catch (error) {
     console.error('Ошибка ImgBB:', error);
     res.status(500).json({ error: 'Ошибка загрузки фото в облако' });
@@ -143,6 +152,7 @@ app.post('/weapons/:id/photos', checkAuth, (req, res) => {
   });
 });
 
+// --- ЗАПУСК СЕРВЕРА ---
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Сервер запущен на порту ${PORT}`);
