@@ -1,36 +1,34 @@
-const { createClient } = require('@libsql/client');
+const sqlite3 = require('sqlite3').verbose();
+const path = require('path');
 
-// ВСТАВЛЕНЫ ТВОИ РЕАЛЬНЫЕ КЛЮЧИ
-const db = createClient({
-  url: "libsql://weapons-db-snapick44.aws-eu-west-1.turso.io", 
-  authToken: "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTU1OTQxMzQsImlkIjoiMDFhMjExYmYtMzQwMS03OWQ3LTljZjMtZjBjYzc2ZjdkZDRjIiwia2lkIjoiRzZmMWMzajNXZDhPYmcweTMxbnNPRWZDZWdUNEF2Y1hLN3FWcWMyaV9NOCIsInJpZCI6IjZmOGQxZGNlLTMwNWQtNDNkOC1iOGY0LTc0NTFhYTVjZjcyMCJ9.z65YUtY3NVoeuHXG7fB5c3HfI7eQF7wGMV3nu5zF5KsmowfTFuG5vjbQK-IKHWIB-6lrKtuVORXDQIek660YCA", 
+// База будет храниться в файле прямо в папке проекта
+const dbPath = path.join(__dirname, 'weapons.db');
+const db = new sqlite3.Database(dbPath);
+
+// Создаем таблицы при первом запуске
+db.serialize(() => {
+  db.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE,
+      password TEXT
+    )
+  `);
+  
+  db.run(`
+    CREATE TABLE IF NOT EXISTS weapons (
+      id TEXT PRIMARY KEY,
+      name TEXT,
+      country TEXT,
+      year TEXT,
+      creator TEXT,
+      specs TEXT,
+      history TEXT,
+      facts TEXT,
+      photos TEXT
+    )
+  `);
+  console.log('База данных SQLite готова к работе');
 });
 
-async function initDB() {
-  try {
-    await db.execute(`
-      CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        username TEXT UNIQUE,
-        password TEXT
-      )
-    `);
-    await db.execute(`
-      CREATE TABLE IF NOT EXISTS weapons (
-        id TEXT PRIMARY KEY,
-        name TEXT,
-        country TEXT,
-        year TEXT,
-        creator TEXT,
-        specs TEXT,
-        history TEXT,
-        facts TEXT,
-        photos TEXT
-      )
-    `);
-    console.log('Таблицы в Turso успешно проверены/созданы');
-  } catch (e) { console.error('Ошибка при создании таблиц:', e); }
-}
-
-initDB();
 module.exports = db;
