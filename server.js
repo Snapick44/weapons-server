@@ -3,14 +3,16 @@ const multer = require('multer');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const db = require('./database'); // Подключаем нашу локальную базу
+const imgbbUploader = require('imgbb-uploader');
+const db = require('./database');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
-app.use('/uploads', express.static('uploads'));
 
 const SECRET_KEY = 'super_secret_key_123';
+// ТВОЙ КЛЮЧ ОТ IMGBB ВСТАВЛЕН СЮДА
+const IMGBB_API_KEY = '1d3f43fadc184107527c9b2123ad11ee'; 
 
 // --- РЕГИСТРАЦИЯ ---
 app.post('/register', async (req, res) => {
@@ -103,17 +105,42 @@ app.put('/weapons/:id', checkAuth, (req, res) => {
   );
 });
 
-// --- ЗАГРУЗКА ФОТО ---
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, 'uploads/'),
-  filename: (req, file, cb) => cb(null, Date.now() + '-' + file.originalname)
-});
+// --- ЗАГРУЗКА ФОТО (В IMGBB) ---
+const storage = multer.memoryStorage();
 const upload = multer({ storage: storage });
 
-app.post('/upload', checkAuth, upload.single('photo'), (req, res) => {
+app.post('/upload', checkAuth, upload.single('photo'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Файл не загружен' });
-  const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
-  res.json({ url: fileUrl });
+
+  try {
+    const base64Image = req.file.buffer.toString('base64');
+    
+    const result = await imgbbUploader({
+      apiKey: IMGBB_API_KEY,
+      base64string: base64Image,
+    });
+
+    res.json({ url: result.url });
+  } catch (error) {
+    console.error('Ошибка ImgBB:', error);
+    res.status(500).json({ error: 'Ошибка загрузки фото в облако' });
+  }
+});
+
+// --- СОХРАНИТЬ ССЫЛКУ НА ФОТО В БАЗУ ---
+app.post('/weapons/:id/photos', checkAuth, (req, res) => {
+  const { photoUrl } = req.body;
+  db.get('SELECT photos FROM weapons WHERE id = ?', [req.params.id], (err, row) => {
+    if (err || !row) return res.status(404).json({ error: 'Оружие не найдено' });
+    
+    let photos = JSON.parse(row.photos || '[]');
+    photos.push(photoUrl);
+    
+    db.run('UPDATE weapons SET photos = ? WHERE id = ?', [JSON.stringify(photos), req.params.id], (err) => {
+      if (err) return res.status(500).json({ error: 'Ошибка сохранения' });
+      res.json({ success: true });
+    });
+  });
 });
 
 const PORT = process.env.PORT || 3000;
