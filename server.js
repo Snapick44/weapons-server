@@ -30,6 +30,7 @@ async function supabaseRequest(endpoint, method = 'GET', body = null) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${endpoint}`, options);
   if (!res.ok) {
     const error = await res.text();
+    console.error(`ОШИБКА SUPABASE (${res.status}):`, error);
     throw new Error(`Supabase Error: ${error}`);
   }
   return res.json();
@@ -48,7 +49,6 @@ app.post('/register', async (req, res) => {
     await supabaseRequest('users', 'POST', { username, password: hashedPassword });
     res.json({ message: 'Регистрация успешна!' });
   } catch (err) { 
-    console.error(err);
     res.status(500).json({ error: 'Ошибка БД' }); 
   }
 });
@@ -95,7 +95,6 @@ app.get('/weapons', async (req, res) => {
     }));
     res.json(parsed);
   } catch (err) { 
-    console.error(err);
     res.status(500).json({ error: 'Ошибка БД' }); 
   }
 });
@@ -174,7 +173,6 @@ app.post('/upload', checkAuth, upload.single('photo'), async (req, res) => {
     
     res.json({ url: data.data.url });
   } catch (error) {
-    console.error('Ошибка ImgBB:', error);
     res.status(500).json({ error: 'Ошибка загрузки фото' });
   }
 });
